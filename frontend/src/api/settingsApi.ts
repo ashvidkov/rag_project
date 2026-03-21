@@ -1,6 +1,10 @@
 /**
  * Настройки приложения (LLM, токены) — GET/POST /rag_project/api/settings
+ * Требует HTTP Basic (см. adminFetch).
  */
+
+import { APP_BASE } from '../config';
+import { adminFetch } from '../lib/adminFetch';
 
 export interface AppSettingsDto {
   llm_provider: string;
@@ -10,7 +14,7 @@ export interface AppSettingsDto {
 }
 
 function getApiBase(): string {
-  return '/rag_project/api';
+  return `${APP_BASE}/api`;
 }
 
 async function checkOkText(res: Response, action: string): Promise<void> {
@@ -21,7 +25,7 @@ async function checkOkText(res: Response, action: string): Promise<void> {
 }
 
 export async function fetchAppSettings(): Promise<AppSettingsDto> {
-  const res = await fetch(`${getApiBase()}/settings`, {
+  const res = await adminFetch(`${getApiBase()}/settings`, {
     method: 'GET',
     headers: { Accept: 'application/json' },
   });
@@ -30,7 +34,7 @@ export async function fetchAppSettings(): Promise<AppSettingsDto> {
 }
 
 export async function saveAppSettings(payload: AppSettingsDto): Promise<AppSettingsDto> {
-  const res = await fetch(`${getApiBase()}/settings`, {
+  const res = await adminFetch(`${getApiBase()}/settings`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),

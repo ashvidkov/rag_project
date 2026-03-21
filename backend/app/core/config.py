@@ -40,6 +40,9 @@ class Settings(BaseSettings):
 
     # Парсинг URL в админке (httpx verify); на хостах без полного CA можно выставить false
     knowledge_url_fetch_verify_ssl: bool = True
+    # Минимальная защита админских API (HTTP Basic); пустые значения — эндпоинты вернут 503
+    admin_username: str = ""
+    admin_password: str = ""
     # Быстрая проверка доступности URL при создании источника (GET, таймаут ~20 с)
     knowledge_url_probe_on_create: bool = True
 

@@ -1,6 +1,10 @@
 /**
  * API админки: файлы в knowledge_base/raw на backend + переиндексация RAG.
+ * Требует HTTP Basic (см. adminFetch).
  */
+
+import { APP_BASE } from '../config';
+import { adminFetch } from '../lib/adminFetch';
 
 export type KnowledgeEntryKind = 'file' | 'url';
 
@@ -33,7 +37,7 @@ export interface ParseUrlResponse {
 }
 
 function getApiBase(): string {
-  return '/rag_project/api';
+  return `${APP_BASE}/api`;
 }
 
 async function checkOkText(res: Response, action: string): Promise<void> {
@@ -45,7 +49,7 @@ async function checkOkText(res: Response, action: string): Promise<void> {
 
 export async function fetchKnowledgeSources(): Promise<KnowledgeSourceDto[]> {
   const base = getApiBase();
-  const res = await fetch(`${base}/knowledge/sources`, {
+  const res = await adminFetch(`${base}/knowledge/sources`, {
     method: 'GET',
     headers: { Accept: 'application/json' },
   });
@@ -55,7 +59,7 @@ export async function fetchKnowledgeSources(): Promise<KnowledgeSourceDto[]> {
 
 export async function deleteKnowledgeSource(sourceId: string): Promise<void> {
   const base = getApiBase();
-  const res = await fetch(`${base}/knowledge/source`, {
+  const res = await adminFetch(`${base}/knowledge/source`, {
     method: 'DELETE',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ source_id: sourceId }),
@@ -68,7 +72,7 @@ export async function uploadSource(file: File): Promise<KnowledgeSourceDto> {
   const formData = new FormData();
   formData.append('file', file);
 
-  const res = await fetch(`${base}/knowledge/source/upload`, {
+  const res = await adminFetch(`${base}/knowledge/source/upload`, {
     method: 'POST',
     body: formData,
   });
@@ -78,7 +82,7 @@ export async function uploadSource(file: File): Promise<KnowledgeSourceDto> {
 
 export async function createUrlSource(url: string): Promise<KnowledgeSourceDto> {
   const base = getApiBase();
-  const res = await fetch(`${base}/knowledge/url`, {
+  const res = await adminFetch(`${base}/knowledge/url`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ url }),
@@ -90,7 +94,7 @@ export async function createUrlSource(url: string): Promise<KnowledgeSourceDto> 
 /** id без префикса url: */
 export async function parseUrlSource(urlId: string): Promise<ParseUrlResponse> {
   const base = getApiBase();
-  const res = await fetch(`${base}/knowledge/url/${encodeURIComponent(urlId)}/parse`, {
+  const res = await adminFetch(`${base}/knowledge/url/${encodeURIComponent(urlId)}/parse`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
   });
@@ -100,7 +104,7 @@ export async function parseUrlSource(urlId: string): Promise<ParseUrlResponse> {
 
 export async function postReindexAll(): Promise<ReindexResponse> {
   const base = getApiBase();
-  const res = await fetch(`${base}/rag/reindex`, {
+  const res = await adminFetch(`${base}/rag/reindex`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
   });

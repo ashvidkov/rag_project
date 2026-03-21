@@ -1,7 +1,8 @@
 import logging
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 
+from app.api.deps import require_admin
 from app.api.v1.chat import router as chat_router
 from app.api.v1.chat_main import router as chat_main_router
 from app.api.v1.health_llm import router as llm_health_router
@@ -39,11 +40,31 @@ app = FastAPI(title=settings.app_name)
 app.include_router(chat_router, prefix=settings.api_prefix, tags=["system"])
 app.include_router(chat_main_router, prefix=settings.api_prefix, tags=["chat"])
 app.include_router(llm_health_router, prefix=settings.api_prefix, tags=["llm"])
-app.include_router(rag_debug_router, prefix=settings.api_prefix, tags=["rag"])
-app.include_router(knowledge_router, prefix=settings.api_prefix, tags=["knowledge"])
-app.include_router(app_settings_router, prefix=settings.api_prefix, tags=["settings"])
+app.include_router(
+    rag_debug_router,
+    prefix=settings.api_prefix,
+    tags=["rag"],
+    dependencies=[Depends(require_admin)],
+)
+app.include_router(
+    knowledge_router,
+    prefix=settings.api_prefix,
+    tags=["knowledge"],
+    dependencies=[Depends(require_admin)],
+)
+app.include_router(
+    app_settings_router,
+    prefix=settings.api_prefix,
+    tags=["settings"],
+    dependencies=[Depends(require_admin)],
+)
 app.include_router(audio_transcribe_router, prefix=settings.api_prefix, tags=["audio"])
-app.include_router(debug_telegram_router, prefix=f"{settings.api_prefix}/debug", tags=["debug"])
+app.include_router(
+    debug_telegram_router,
+    prefix=f"{settings.api_prefix}/debug",
+    tags=["debug"],
+    dependencies=[Depends(require_admin)],
+)
 
 logger = logging.getLogger(__name__)
 

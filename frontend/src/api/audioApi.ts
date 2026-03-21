@@ -2,13 +2,15 @@
  * Транскрибация аудио через backend → OpenAI Whisper (тот же API-ключ, что для LLM).
  */
 
+import { APP_BASE } from '../config';
+
 export interface TranscribeChunkResponse {
   text: string;
   is_final: boolean;
 }
 
 function getApiBase(): string {
-  return '/rag_project/api';
+  return `${APP_BASE}/api`;
 }
 
 export async function transcribeChunk(

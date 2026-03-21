@@ -3,6 +3,8 @@
  * Mock-см. `mockChatApi.ts` (для локальных прототипов, не используется в проде).
  */
 
+import { APP_BASE } from '../config';
+
 export interface ChatRequestPayload {
   sessionId: string;
   message: string;
@@ -22,8 +24,7 @@ export interface ChatApiResponse {
 }
 
 function getApiBase(): string {
-  // Приложение под /rag_project/, API — /rag_project/api (тот же origin, что и фронт)
-  return '/rag_project/api';
+  return `${APP_BASE}/api`;
 }
 
 export async function sendChatMessage(
