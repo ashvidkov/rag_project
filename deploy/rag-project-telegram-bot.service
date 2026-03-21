@@ -1,0 +1,18 @@
+[Unit]
+Description=RAG Project Telegram Bot (long polling)
+After=network.target redis-server.service rag-project-backend.service
+Wants=redis-server.service rag-project-backend.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/root/myAIjob/rag_project/backend
+EnvironmentFile=-/root/myAIjob/rag_project/backend/.env
+ExecStart=/root/myAIjob/rag_project/backend/.venv/bin/python -m app.telegram_bot.run_bot
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

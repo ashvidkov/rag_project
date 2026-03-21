@@ -38,7 +38,7 @@ export async function sendChatMessage(
     body: JSON.stringify({
       session_id: payload.sessionId,
       message: payload.message,
-      top_k: payload.topK ?? 5,
+      top_k: payload.topK ?? 7,
     }),
   });
 

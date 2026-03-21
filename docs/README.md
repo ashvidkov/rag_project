@@ -7,3 +7,10 @@
 - чек-листы развёртывания.
 
 Сейчас основное описание — в корневом [`README.md`](../README.md).
+
+Дополнительно:
+
+- [Telegram-бот](telegram-bot.md) — запуск и связь с RAG.
+- [Токен Telegram в настройках](settings-telegram.md) — куда сохраняется и debug-эндпоинт.
+- [Переиндексация и 400 на embeddings](troubleshooting-reindex.md) — ключ, модель, OpenAI.
+- [URL-источники в базе знаний](knowledge-url-sources.md) — парсинг, ошибки, переиндексация.

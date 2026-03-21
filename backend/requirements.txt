@@ -7,3 +7,4 @@ qdrant-client
 asyncpg
 httpx
 python-multipart
+python-telegram-bot>=21,<23

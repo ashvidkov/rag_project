@@ -68,7 +68,7 @@ export const ChatPage = () => {
       const resp = await sendChatMessage({
         sessionId,
         message: trimmed,
-        topK: 5,
+        topK: 7,
       });
 
       const assistantMessage: ChatMessage = {

@@ -8,6 +8,7 @@ from app.core.config import get_settings
 from app.core.runtime_settings import load_runtime_settings
 from app.rag.types import KnowledgeChunk
 from app.services.dialog_manager import ChatMessage
+from app.services.rag_dialog_config import RAG_CONTEXT_MESSAGE_PREFIX, RAG_SYSTEM_PROMPT
 
 
 def _effective_llm_api_key() -> str:
@@ -92,11 +93,7 @@ async def generate_answer_with_rag(
 
     model_name = _effective_chat_model(model)
 
-    system_prompt = (
-        "Ты фасадный ИИ-консультант. "
-        "Отвечай кратко и по делу, опираясь на предоставленный контекст. "
-        "Если чего-то нет в контексте, отвечай из общих знаний, но помечай это как общее правило. "
-    )
+    system_prompt = RAG_SYSTEM_PROMPT
 
     context_texts: list[str] = []
     for chunk in context_chunks:
@@ -112,7 +109,7 @@ async def generate_answer_with_rag(
         messages.append(
             {
                 "role": "system",
-                "content": f"Контекст из базы знаний:\n\n{context_block}",
+                "content": RAG_CONTEXT_MESSAGE_PREFIX + context_block,
             }
         )
 

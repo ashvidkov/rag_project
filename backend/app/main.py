@@ -9,6 +9,7 @@ from app.api.v1.knowledge import router as knowledge_router
 from app.api.v1.rag_debug import router as rag_debug_router
 from app.api.v1.app_settings import router as app_settings_router
 from app.api.v1.audio_transcribe import router as audio_transcribe_router
+from app.api.v1.debug_telegram import router as debug_telegram_router
 from app.core.config import get_settings
 
 
@@ -42,6 +43,7 @@ app.include_router(rag_debug_router, prefix=settings.api_prefix, tags=["rag"])
 app.include_router(knowledge_router, prefix=settings.api_prefix, tags=["knowledge"])
 app.include_router(app_settings_router, prefix=settings.api_prefix, tags=["settings"])
 app.include_router(audio_transcribe_router, prefix=settings.api_prefix, tags=["audio"])
+app.include_router(debug_telegram_router, prefix=f"{settings.api_prefix}/debug", tags=["debug"])
 
 logger = logging.getLogger(__name__)
 

@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     app_env: str = "dev"
     redis_url: str = "redis://127.0.0.1:6379/0"
     log_level: str = "info"
+    # Базовый URL FastAPI для HTTP-вызовов из отдельного процесса (Telegram-бот), без второго embedded Qdrant
+    internal_api_base_url: str = "http://127.0.0.1:8005"
 
     # LLM / Embeddings
     llm_provider: str = "openai_compatible"
@@ -38,6 +40,8 @@ class Settings(BaseSettings):
 
     # Парсинг URL в админке (httpx verify); на хостах без полного CA можно выставить false
     knowledge_url_fetch_verify_ssl: bool = True
+    # Быстрая проверка доступности URL при создании источника (GET, таймаут ~20 с)
+    knowledge_url_probe_on_create: bool = True
 
     model_config = SettingsConfigDict(
         env_file=".env",

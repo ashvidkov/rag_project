@@ -136,7 +136,104 @@ def _validate_http_url(url: str) -> str:
         )
     if not parsed.netloc:
         raise HTTPException(status_code=400, detail="Некорректный URL")
+    # Явно отсекаем не-HTTP(S)
+    if parsed.username or parsed.password:
+        raise HTTPException(
+            status_code=400,
+            detail="URL с логином/паролем в строке не поддерживается",
+        )
     return url
+
+
+# Минимум осмысленного текста после очистки HTML (ниже — не сохраняем файл)
+MIN_URL_PARSED_TEXT_LEN = 280
+# Максимум размера ответа при парсинге (защита от OOM)
+MAX_URL_RESPONSE_BYTES = 15 * 1024 * 1024
+
+
+def _remove_parsed_url_file(url_id: str) -> None:
+    """Удаляет спарсенный txt, чтобы ingest не подхватывал битый источник."""
+    p = RAW_DIR / f"url_{url_id}.txt"
+    if p.is_file():
+        try:
+            p.unlink()
+        except OSError as exc:
+            logger.warning("Не удалось удалить %s: %s", p, exc)
+
+
+def _format_parse_error(exc: BaseException) -> str:
+    """Краткое сообщение без стектрейсов (для parse_error в JSON)."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"HTTP {exc.response.status_code}"
+    if isinstance(exc, httpx.TimeoutException):
+        return "Таймаут при загрузке страницы"
+    if isinstance(exc, httpx.RequestError):
+        return f"Ошибка сети: {type(exc).__name__}"
+    if isinstance(exc, ValueError):
+        msg = str(exc).strip()
+        return (msg[:500] + ("…" if len(msg) > 500 else "")) if msg else "Некорректные данные"
+    msg = str(exc).strip()
+    if not msg:
+        return type(exc).__name__
+    return msg[:500] + ("…" if len(msg) > 500 else "")
+
+
+def _reject_binary_or_huge_response(resp: httpx.Response) -> None:
+    if len(resp.content) > MAX_URL_RESPONSE_BYTES:
+        raise ValueError(f"Ответ слишком большой (>{MAX_URL_RESPONSE_BYTES // (1024 * 1024)} МБ)")
+    head = resp.content[:8]
+    if head.startswith(b"%PDF"):
+        raise ValueError("Ответ похож на PDF; загрузите файл через форму загрузки.")
+    if head.startswith(b"\x89PNG") or head.startswith(b"\xff\xd8\xff"):
+        raise ValueError("Ответ похож на изображение; ожидается HTML или текст.")
+
+
+def _reject_unsupported_content_type_header(content_type: str) -> None:
+    ct = (content_type or "").lower().split(";")[0].strip()
+    if not ct:
+        return
+    bad_prefixes = ("image/", "video/", "audio/", "application/pdf", "application/zip", "font/")
+    for p in bad_prefixes:
+        if ct.startswith(p):
+            raise ValueError(f"Неподдерживаемый тип контента: {ct}")
+
+
+async def _optional_probe_url(url: str) -> None:
+    """Быстрая проверка при создании источника: статус, сигнатура PDF в начале ответа."""
+    s = get_settings()
+    if not s.knowledge_url_probe_on_create:
+        return
+    verify = s.knowledge_url_fetch_verify_ssl
+    try:
+        async with httpx.AsyncClient(timeout=20.0, follow_redirects=True, verify=verify) as client:
+            async with client.stream("GET", url) as resp:
+                if resp.status_code >= 400:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Сервер вернул HTTP {resp.status_code}",
+                    )
+                ct = resp.headers.get("content-type", "")
+                try:
+                    _reject_unsupported_content_type_header(ct)
+                except ValueError as e:
+                    raise HTTPException(status_code=400, detail=str(e)) from e
+                body = b""
+                async for chunk in resp.aiter_bytes():
+                    body += chunk
+                    if len(body) >= 65536:
+                        break
+    except HTTPException:
+        raise
+    except httpx.RequestError as e:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Не удалось подключиться к URL: {type(e).__name__}",
+        ) from e
+    if body.startswith(b"%PDF"):
+        raise HTTPException(
+            status_code=400,
+            detail="Ссылка ведёт на PDF. Загрузите файл через форму загрузки.",
+        )
 
 
 def _url_entry_to_out(entry: dict[str, Any]) -> KnowledgeSourceOut:
@@ -243,6 +340,9 @@ def _run_url_parse(url_id: str) -> None:
         entry["updated_at"] = datetime.now(tz=timezone.utc).isoformat()
         _save_url_store_locked(data)
 
+    # Старый битый файл не должен попасть в ingest, пока парсим заново
+    _remove_parsed_url_file(url_id)
+
     verify = get_settings().knowledge_url_fetch_verify_ssl
     if not verify:
         logger.warning("URL fetch: SSL verification disabled (knowledge_url_fetch_verify_ssl=false)")
@@ -251,9 +351,22 @@ def _run_url_parse(url_id: str) -> None:
         with httpx.Client(timeout=60.0, follow_redirects=True, verify=verify) as client:
             resp = client.get(url)
             resp.raise_for_status()
-            text = _html_to_text(resp.text)
-        if len(text) < 20:
-            raise RuntimeError("Из страницы извлечено слишком мало текста")
+            _reject_unsupported_content_type_header(resp.headers.get("content-type", ""))
+            _reject_binary_or_huge_response(resp)
+            try:
+                raw_html = resp.text
+            except UnicodeDecodeError as ude:
+                raise ValueError("Не удалось декодировать ответ (кодировка)") from ude
+            try:
+                text = _html_to_text(raw_html)
+            except Exception as html_exc:
+                raise ValueError(f"Ошибка извлечения текста: {type(html_exc).__name__}") from html_exc
+
+        if len(text.strip()) < MIN_URL_PARSED_TEXT_LEN:
+            raise ValueError(
+                f"После очистки слишком мало текста (минимум ~{MIN_URL_PARSED_TEXT_LEN} символов). "
+                "Страница может быть пустой, динамической или не HTML.",
+            )
 
         RAW_DIR.mkdir(parents=True, exist_ok=True)
         out_path = RAW_DIR / f"url_{url_id}.txt"
@@ -273,8 +386,12 @@ def _run_url_parse(url_id: str) -> None:
             _save_url_store_locked(data)
         logger.info("URL parse completed: id=%s url=%s", url_id, url[:80])
     except Exception as exc:
-        logger.exception("URL parse failed: id=%s", url_id)
-        err_short = str(exc)[:500]
+        _remove_parsed_url_file(url_id)
+        err_short = _format_parse_error(exc)
+        if isinstance(exc, (httpx.HTTPStatusError, httpx.RequestError, ValueError)):
+            logger.warning("URL parse failed: id=%s err=%s", url_id, err_short)
+        else:
+            logger.exception("URL parse failed: id=%s", url_id)
         with _url_store_lock:
             data = _load_url_store_locked()
             for e in data.get("sources", []):
@@ -388,6 +505,7 @@ async def upload_knowledge_source(file: UploadFile = File(...)) -> KnowledgeSour
 @router.post("/knowledge/url", response_model=KnowledgeSourceOut)
 async def create_url_source(body: UrlCreateBody) -> KnowledgeSourceOut:
     url = _validate_http_url(body.url)
+    await _optional_probe_url(url)
     uid = str(uuid.uuid4())
     now = datetime.now(tz=timezone.utc).isoformat()
     entry: dict[str, Any] = {

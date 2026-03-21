@@ -22,6 +22,18 @@ logger = logging.getLogger(__name__)
 
 # OpenAI text-embedding-3-small default dimension
 EMBEDDING_DIM = 1536
+# Лимит токенов на одно поле input в /v1/embeddings — ~8192; без tiktoken режем по символам (запас для кириллицы)
+_MAX_EMBEDDING_INPUT_CHARS = 12000
+
+
+def _clip_for_embedding(text: str) -> str:
+    """Пустые строки и слишком длинные чанки дают 400 от OpenAI embeddings."""
+    t = (text or "").strip()
+    if not t:
+        return " "
+    if len(t) > _MAX_EMBEDDING_INPUT_CHARS:
+        return t[:_MAX_EMBEDDING_INPUT_CHARS]
+    return t
 
 MD_SUFFIXES = (".md", ".markdown")
 
@@ -151,8 +163,12 @@ def load_all_chunks() -> list[KnowledgeChunk]:
             logger.warning("File disappeared during ingest %s: %s", entry.name, exc)
         except OSError as exc:
             logger.warning("Cannot read %s: %s", entry.name, exc)
-        except Exception:
-            logger.exception("Failed to ingest %s; continuing with other files", entry.name)
+        except Exception as exc:
+            logger.warning(
+                "Пропуск файла при ingest %s: %s",
+                entry.name,
+                exc,
+            )
 
     if not out:
         logger.warning(
@@ -191,17 +207,24 @@ async def embed_texts(texts: list[str]) -> list[list[float]]:
         "Content-Type": "application/json",
     }
     model = settings.embeddings_model
+    clipped = [_clip_for_embedding(t) for t in texts]
 
     async with httpx.AsyncClient(timeout=60.0) as client:
-        resp = await client.post(
-            url,
-            headers=headers,
-            json={
-                "model": model,
-                "input": texts,
-            },
-        )
-        resp.raise_for_status()
+        try:
+            resp = await client.post(
+                url,
+                headers=headers,
+                json={
+                    "model": model,
+                    "input": clipped,
+                },
+            )
+            resp.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            err_body = (exc.response.text or "")[:4000]
+            raise RuntimeError(
+                f"Embeddings API HTTP {exc.response.status_code} for model {model!r}: {err_body}"
+            ) from exc
         data = resp.json()
 
     items = data.get("data") or []
@@ -287,10 +310,44 @@ async def index_all_chunks() -> int:
 
     batch_size = 32
     total = 0
+
+    async def _upsert_points(points: list[qmodels.PointStruct]) -> None:
+        if not points:
+            return
+
+        def _sync_upsert() -> None:
+            client.upsert(collection_name=name, points=points)
+
+        await asyncio.to_thread(_sync_upsert)
+
     for start in range(0, len(chunks), batch_size):
         batch = chunks[start : start + batch_size]
         texts = [c.text for c in batch]
-        vectors = await embed_texts(texts)
+        try:
+            vectors = await embed_texts(texts)
+        except Exception as batch_exc:
+            logger.warning(
+                "RAG index: батч эмбеддингов не удался (%s), повтор по одному чанку",
+                type(batch_exc).__name__,
+            )
+            for chunk in batch:
+                try:
+                    one_vec = await embed_texts([chunk.text])
+                    pt = qmodels.PointStruct(
+                        id=_point_id(chunk.id),
+                        vector=one_vec[0],
+                        payload=_chunk_to_payload(chunk),
+                    )
+                    await _upsert_points([pt])
+                    total += 1
+                except Exception as one_exc:
+                    logger.warning(
+                        "RAG index: пропуск чанка id=%s file=%s: %s",
+                        chunk.id,
+                        chunk.source_path,
+                        type(one_exc).__name__,
+                    )
+            continue
 
         points: list[qmodels.PointStruct] = []
         for chunk, vec in zip(batch, vectors, strict=True):
@@ -301,11 +358,7 @@ async def index_all_chunks() -> int:
                     payload=_chunk_to_payload(chunk),
                 )
             )
-
-        def _sync_upsert() -> None:
-            client.upsert(collection_name=name, points=points)
-
-        await asyncio.to_thread(_sync_upsert)
+        await _upsert_points(points)
         total += len(points)
 
     logger.info(
