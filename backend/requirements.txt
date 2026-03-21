@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+python-dotenv
+redis>=5.0.0
+pydantic-settings
+qdrant-client
+asyncpg
+httpx
+python-multipart
